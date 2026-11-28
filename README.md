@@ -5,7 +5,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/cleanedweb/cleanedweb-go.svg)](https://pkg.go.dev/github.com/cleanedweb/cleanedweb-go) [![CI](https://github.com/cleanedweb/cleanedweb-go/actions/workflows/ci.yml/badge.svg)](https://github.com/cleanedweb/cleanedweb-go/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/cleanedweb/cleanedweb-go/blob/main/LICENSE)
 
 <p align="center"><img src="https://raw.githubusercontent.com/cleanedweb/cleanedweb-go/main/docs/demo.gif" width="760" alt="Terminal: a short Go program finds the Steam Most Played Games API and prints five live records"></p>
-<p align="center"><sub>A live run: the five most played Steam games right now, as five records.</sub></p>
+<p align="center"><sub>A live run of the [Steam Most Played Games API](https://cleanedweb.com/catalog/steam-most-played-games-api/?utm_source=github&utm_medium=cleanedweb-go): the five most played Steam games right now, as five records.</sub></p>
 
 **Scrapers break whenever a site changes its pages.** CleanedWeb is a catalog of maintained REST APIs
 for public websites (listings, products, jobs, articles, profiles): you call an API and get structured
@@ -182,6 +182,17 @@ Versions are Git tags of the form `vX.Y.Z` on `main` (Go modules use them direct
 4. The module proxy and pkg.go.dev pick up the tag on the first `go get` of that version.
 
 Pre-1.0, a breaking change bumps the minor version. A module major `v2` or later needs a `/v2` module path.
+
+## Popular catalog APIs
+
+- [Steam Most Played Games API](https://cleanedweb.com/catalog/steam-most-played-games-api/?utm_source=github&utm_medium=cleanedweb-go): top Steam games by current players
+- [Steam Game Reviews API](https://cleanedweb.com/catalog/steam-game-reviews-api/?utm_source=github&utm_medium=cleanedweb-go): reviews of a game with playtime and votes
+- [GitHub Topic Repositories API](https://cleanedweb.com/catalog/github-topics-repositories-api/?utm_source=github&utm_medium=cleanedweb-go): public repositories under a topic
+- [Y Combinator Startup Jobs API](https://cleanedweb.com/catalog/y-combinator-startup-jobs-api/?utm_source=github&utm_medium=cleanedweb-go): startup jobs with batch and salary range
+- [Craigslist Job Listings API](https://cleanedweb.com/catalog/craigslist-job-listings-api/?utm_source=github&utm_medium=cleanedweb-go): local job posts by city and keyword
+- [Reddit Subreddit Posts API](https://cleanedweb.com/catalog/reddit-subreddit-posts-api/?utm_source=github&utm_medium=cleanedweb-go): posts of a public subreddit
+- [Docker Hub Images API](https://cleanedweb.com/catalog/docker-hub-images-api/?utm_source=github&utm_medium=cleanedweb-go): image search with pulls and stars
+- [Browse the whole catalog](https://cleanedweb.com/catalog/?utm_source=github&utm_medium=cleanedweb-go)
 
 ## More
 
