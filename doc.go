@@ -2,7 +2,7 @@
 // collections of public websites into maintained REST APIs that return structured records.
 //
 // It covers the published catalog (list, get, find, run), runs (get, items, result, abort, list),
-// your own source APIs and schedules. It is built from, and tested against, the OpenAPI
+// your own source APIs, schedules and building an API from a URL (Apis). It is built from, and tested against, the OpenAPI
 // description and conformance cases of the cleanedweb-openapi repository.
 //
 // # Quick start

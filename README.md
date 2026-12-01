@@ -13,13 +13,14 @@ records with known fields. When a site changes, CleanedWeb rebuilds its API.
 This is the Go client for [CleanedWeb](https://cleanedweb.com/?utm_source=github&utm_medium=cleanedweb-go).
 
 - Find an API for a site in the public catalog, read its contract, run it: `Find`, `Get`, `Run`.
+- Build an API of your own from a URL, then run it: `Apis.Create`, `Sources.Run`.
 - Handles the parts that are easy to get wrong: the idempotency key, runs that outlive one request,
   and recovery after a lost response.
 - Typed errors that work with `errors.As` and `errors.Is`.
 - Standard library only, `context.Context` on every call.
 - Large integers in records keep their value (`json.Number`).
 
-> **Pre-1.0.** The first tag is `v0.1.0`. The API of this package may change before `v1.0.0`.
+> **Pre-1.0.** The latest tag is `v0.2.0`. The API of this package may change before `v1.0.0`.
 
 **Pricing:** 5,000 records free once, then prepaid credit from $1 per 1,000 records delivered, no subscription.
 Runs are charged per record delivered.
@@ -105,7 +106,9 @@ origin, never to the catalog site, and redirects are never followed (a redirect 
 | `Runs.List` / `Runs.Iter(*RunListParams)` | Your runs, newest first. |
 | `Sources.Run`, `Sources.Start`, `Sources.Stream` | Run your own source API: wait, start without waiting, or stream NDJSON events. |
 | `Sources.GetRun`, `GetRunResult`, `Versions`, `VersionContract`, `Connection`, `Health` | Recorded details and contracts of a source. |
-| `Schedules.Create`, `List`, `Get`, `Pause`, `Resume`, `Delete` | Recurring runs of a catalog endpoint or a source. |
+| `Schedules.Create`, `List`, `Get`, `Pause`, `Resume`, `Delete`, `Runs` | Recurring runs of a catalog endpoint or a source. |
+| `Apis.Create`, `Resume`, `GetBuild`, `GetDraft`, `CreateMany` | Build an API from a URL (needs a key with the `discover` and `build` scopes). |
+| `Sources.Run` with `NewOnly`, `Schedules.NewRecords` | Only the records a `SeenStore` has not seen before. |
 
 Pass `RunParams.NoWait` to return as soon as the run is accepted (`res.Complete` is false), or `PollTimeout` to stop waiting after
 some time; continue later with `Catalog.Result`. Optional integers are pointers: `cleanedweb.Int(5)`.
@@ -120,11 +123,54 @@ for it.Next(ctx) {
 if err := it.Err(); err != nil { /* ... */ }
 ```
 
+### Build an API from a URL
+
+`Apis` turns a page (a careers page, a listing, a catalog page) into an API of your own: it inspects the page, starts the
+build and waits until it ends. Builds take minutes and previews are limited per hour. It needs a personal key with the
+`discover` and `build` scopes (the console's "Create APIs" option); the key is sent to the console origin
+(`WithAppURL`, default `https://app.cleanedweb.com`), which serves the builder routes.
+
+```go
+build, err := client.Apis.Create(ctx, "https://careers.example.org/jobs", &cleanedweb.CreateParams{
+	Want:       "open jobs",
+	OnProgress: func(b *cleanedweb.Build) { fmt.Println(b.State) },
+})
+var failed *cleanedweb.BuildFailedError
+switch {
+case errors.As(err, &failed): // the page cannot be built, or the build failed: failed.Code, failed.Reason, failed.Stage
+case cleanedweb.IsPreviewLimit(err): // 429: the hourly preview limit; wait apiErr.RetryAfter and send it again
+case cleanedweb.IsScopeRequired(err): // 403: the key lacks "discover" or "build" (apiErr.MissingScopes())
+case err == nil:
+	res, _ := client.Sources.Run(ctx, build.SourceID, nil) // build.Version and build.Schema describe the new API
+	fmt.Println(len(res.Records))
+}
+```
+
+The create request is sent once per page: waiting only reads, so `DraftID` and `JobID` are the handles to continue with.
+`CreateParams.NoWait` or `PollTimeout` return the unfinished `Build`; continue it with `Apis.Resume` (it never starts a second
+build), or read it once with `Apis.GetBuild`. `Apis.CreateMany` builds a list of URLs one after the other, returns a failed
+build as a `Build` (not an error) and waits out the hourly preview limit (`NoLimitWait`, `MaxLimitWait`).
+
+### Only new records
+
+The server has no "changed since" read yet, so a run still delivers (and bills) all of its records. A `SeenStore` remembers
+which you already handled, keyed by the record identity the API's contract declares, else by a hash of the whole record.
+`NewMemorySeenStore()` keeps them in memory, `NewFileSeenStore(path)` in one JSON file written atomically; implement
+`SeenStore` (`Known`, `Add`) for your own database.
+
+```go
+store, _ := cleanedweb.NewFileSeenStore("seen.json")
+res, _ := client.Sources.Run(ctx, sourceID, &cleanedweb.SourceRunParams{NewOnly: store})
+fmt.Println(len(res.Records), "delivered,", len(res.NewRecords.Records), "new") // NoMarkSeen: call res.NewRecords.Commit() when handled
+fresh, _ := client.Schedules.NewRecords(ctx, scheduleID, store, nil) // the unread finished runs of a schedule, oldest first
+```
+
 ### Scopes
 
 `run` starts runs and reads runs, items and results (`Runs.Result`, `Sources.GetRun`, `Sources.GetRunResult`, catalog
 results); `results` reads the same runs without starting any; `read` lists schedules and reads source versions, contracts,
-connection details and health (`Sources.Health`).
+connection details and health (`Sources.Health`); `discover` and `build` (a personal key made with the console's
+"Create APIs" option) build APIs from a URL (`Apis`).
 
 ## Errors
 
@@ -146,10 +192,13 @@ case cleanedweb.IsUnsure(err): // timeout, lost connection, gateway error: the r
 _ = errors.As(err, &apiErr)
 ```
 
-Sentinels: `ErrMissingAPIKey`, `ErrInvalidArgument`, `ErrConnection`, `ErrAuthentication`, `ErrPermissionDenied`, `ErrNotFound`,
+Sentinels: `ErrMissingAPIKey`, `ErrInvalidArgument`, `ErrBuildFailed`, `ErrConnection`, `ErrAuthentication`, `ErrPermissionDenied`, `ErrNotFound`,
 `ErrVersionNotFound`, `ErrInsufficientCredit`, `ErrUsageBudgetExceeded`, `ErrIdempotencyConflict`, `ErrVersionConflict`,
 `ErrInvalidRequest`, `ErrRateLimited`, `ErrServer`, `ErrRedirect`, `ErrAPIStatus`.
 
+- `IsScopeRequired(err)` (403 `api_key_scope_required`: `MissingScopes()`) and `IsPreviewLimit(err)` (429 `preview_limit`:
+  `PreviewLimitCause()`, `PreviewLimit()`, `RetryAfter`) tell the two `Apis` refusals apart; `*BuildFailedError` (`ErrBuildFailed`)
+  is a page that cannot be built or a build that failed or was cancelled.
 - `APIError.RunFailed()` is true when the error carries the failed-run marker (`error_code` `run_failed` or
   `failed_run_replayed`): the run failed, which is final for that idempotency key for 7 days. `Replayed()` says whether the answer
   replays the key. Use a new key to run again.
@@ -174,7 +223,7 @@ with `scripts/sync-conformance.sh` (sibling checkout) or `scripts/sync-conforman
 
 ## Releasing
 
-Versions are Git tags of the form `vX.Y.Z` on `main` (Go modules use them directly). The first is `v0.1.0`.
+Versions are Git tags of the form `vX.Y.Z` on `main` (Go modules use them directly). Release notes are in the GitHub release of each tag.
 
 1. Update `Version` in `version.go`, and make sure CI is green on `main`.
 2. Refresh the vendored cases (`scripts/sync-conformance.sh --remote --ref <spec tag>`) and re-run `go test -race ./...`.
