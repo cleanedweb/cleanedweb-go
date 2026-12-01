@@ -191,6 +191,8 @@ type RunResult struct {
 	RetryAfter time.Duration
 	// Raw is the unmodified body.
 	Raw Object
+	// NewRecords is set by Sources.Run with SourceRunParams.NewOnly: the records not seen before.
+	NewRecords *NewRecords
 
 	hasRetryAfter bool
 }

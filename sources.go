@@ -45,6 +45,13 @@ type SourceRunParams struct {
 	IdempotencyKey string
 	// PollTimeout stops waiting for a 202 after this long and returns the incomplete result.
 	PollTimeout time.Duration
+	// NewOnly (Run only) keeps the records the store has not seen in RunResult.NewRecords and
+	// marks them seen, unless NoMarkSeen is set (then call RunResult.NewRecords.Commit once they
+	// are handled). RunResult.Records still holds everything the run delivered, and the run is
+	// charged for all of it. It needs a finished result, so it cannot be combined with NoWait.
+	NewOnly SeenStore
+	// NoMarkSeen leaves the new records unmarked until you call Commit.
+	NoMarkSeen bool
 }
 
 func (p *SourceRunParams) options() (*runOptions, error) {
@@ -77,13 +84,53 @@ func (s *SourcesService) Run(ctx context.Context, sourceID string, p *SourceRunP
 	if err != nil {
 		return nil, err
 	}
-	return s.c.startRun(ctx, sourcePath(sourceID)+"/run", o, func(ctx context.Context, res *RunResult) (*RunResult, error) {
+	if p != nil && p.NewOnly != nil && p.NoWait {
+		return nil, invalidArgument("NewOnly needs a finished run: do not combine it with NoWait")
+	}
+	res, err := s.c.startRun(ctx, sourcePath(sourceID)+"/run", o, func(ctx context.Context, res *RunResult) (*RunResult, error) {
 		runID := res.RunID()
 		if runID == "" {
 			return nil, &APIError{Kind: KindAPIStatus, StatusCode: http.StatusAccepted, Message: "the 202 answer carried no run_id to read the result with", IdempotencyKey: res.IdempotencyKey}
 		}
 		return s.c.readCatalogResultOnce(ctx, runPath(runID)+"/result", "")
 	})
+	if err != nil || p == nil || p.NewOnly == nil || !res.Complete {
+		return res, err
+	}
+	version := firstNonEmpty(str(res.Metadata, "definition_version"), res.Run.DefinitionVersion)
+	paths, err := s.IdentityPaths(ctx, sourceID, version)
+	if err != nil {
+		return res, err // the run finished and was charged: the result comes back with the error
+	}
+	res.NewRecords, err = FilterNew(p.NewOnly, sourceID, res.Records, paths, !p.NoMarkSeen)
+	return res, err
+}
+
+// IdentityPaths returns the record identity paths the contract of a definition version declares, or
+// nil: no read scope, an unknown version, or none declared. It reads the version contract once per
+// client and version. Only-new records (SourceRunParams.NewOnly) key records by these paths.
+func (s *SourcesService) IdentityPaths(ctx context.Context, sourceID, version string) ([]string, error) {
+	if version == "" {
+		return nil, nil
+	}
+	cacheKey := sourceID + "\x00" + version
+	if cached, ok := s.c.identityCache.Load(cacheKey); ok {
+		return cached.([]string), nil
+	}
+	contract, err := s.VersionContract(ctx, sourceID, version)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			switch apiErr.StatusCode { // a 5xx must not silently change the keys
+			case http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity:
+				return nil, nil
+			}
+		}
+		return nil, err
+	}
+	paths := IdentityPathsFromContract(contract.Raw)
+	s.c.identityCache.Store(cacheKey, paths)
+	return paths, nil
 }
 
 // Start starts a source run without waiting (POST /v1/sources/{id}/runs). It answers the run

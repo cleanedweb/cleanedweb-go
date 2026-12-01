@@ -283,3 +283,113 @@ func (s *SchedulesService) read(ctx context.Context, method, path string) (*Sche
 	}
 	return decodeSchedule(resp.body)
 }
+
+// NewRecordsParams are the options of Schedules.NewRecords.
+type NewRecordsParams struct {
+	// NoMark leaves the records unmarked until you call Commit on the result.
+	NoMark bool
+	// MaxRuns reads at most the newest this many unread runs (zero: every unread run).
+	MaxRuns int
+	// FullScan reads every finished run instead of stopping at the first one already handled (for a
+	// run that finished after a newer one was read).
+	FullScan bool
+}
+
+func scheduleSource(sch *Schedule) (string, error) {
+	if sch.SourceID == "" {
+		return "", &APIError{Kind: KindAPIStatus, StatusCode: http.StatusOK, Message: "schedule " + sch.ScheduleID + " names no source_id to read runs of"}
+	}
+	return sch.SourceID, nil
+}
+
+// Runs lists the runs of the schedule's source, newest first (status filters them when not empty).
+// The server has no per-schedule list, so manual runs of the same source are included;
+// Schedule.LastRunID names the latest slot.
+func (s *SchedulesService) Runs(ctx context.Context, scheduleID string, status RunStatus) (*Iterator[Run], error) {
+	sch, err := s.Get(ctx, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	sourceID, err := scheduleSource(sch)
+	if err != nil {
+		return nil, err
+	}
+	return s.c.Runs.Iter(&RunListParams{SourceID: sourceID, Status: status}), nil
+}
+
+// NewRecords returns the records of the schedule's finished runs that store has not seen, oldest run
+// first.
+//
+// It reads the runs newer than the last one a previous call handled (every finished run the first
+// time, or the newest MaxRuns) and returns only unseen records. Every record the runs delivered was
+// still charged: this saves your processing, not the bill. Identity is the record identity the source
+// contract declares, else a hash of the whole record (see SeenStore). The scan stops at the first run
+// already handled unless FullScan is set. With NoMark call Commit on the result once handled.
+func (s *SchedulesService) NewRecords(ctx context.Context, scheduleID string, store SeenStore, p *NewRecordsParams) (*NewRecords, error) {
+	var np NewRecordsParams
+	if p != nil {
+		np = *p
+	}
+	sch, err := s.Get(ctx, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	sourceID, err := scheduleSource(sch)
+	if err != nil {
+		return nil, err
+	}
+	runNS := "schedule:" + scheduleID
+	var unread []Run
+	it := s.c.Runs.Iter(&RunListParams{SourceID: sourceID, Status: RunFinished})
+scan:
+	for it.Next(ctx) {
+		run := it.Value()
+		known, err := store.Known(runNS, []string{runKey(run.RunID)})
+		if err != nil {
+			return nil, err
+		}
+		if known[runKey(run.RunID)] {
+			if np.FullScan {
+				continue
+			}
+			break scan
+		}
+		unread = append(unread, run)
+		if np.MaxRuns > 0 && len(unread) >= np.MaxRuns {
+			break scan
+		}
+	}
+	if err := it.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(unread)-1; i < j; i, j = i+1, j-1 { // oldest run first
+		unread[i], unread[j] = unread[j], unread[i]
+	}
+	var records []Record
+	runIDs := make([]string, 0, len(unread))
+	for _, run := range unread {
+		items, err := s.c.Runs.Items(run.RunID, nil).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, items...)
+		runIDs = append(runIDs, run.RunID)
+	}
+	var paths []string
+	if len(unread) > 0 {
+		if paths, err = s.c.Sources.IdentityPaths(ctx, sourceID, unread[len(unread)-1].DefinitionVersion); err != nil {
+			return nil, err
+		}
+	}
+	result, err := FilterNew(store, sourceID, records, paths, false)
+	if err != nil {
+		return nil, err
+	}
+	result.RunIDs, result.runNamespace = runIDs, runNS
+	if !np.NoMark {
+		if err := result.Commit(); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}

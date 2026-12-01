@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Client talks to the CleanedWeb API. It is safe for concurrent use.
 //
-// The API key (default: CLEANEDWEB_API_KEY) is sent only to the base URL, never to the catalog
-// site. Reading the catalog needs no key; running does.
+// The API key (default: CLEANEDWEB_API_KEY) is sent only to the base URL (and, for Apis, to the
+// app URL), never to the catalog site. Reading the catalog needs no key; running does.
 type Client struct {
 	// Catalog finds, reads and runs published catalog APIs.
 	Catalog *CatalogService
@@ -21,10 +22,13 @@ type Client struct {
 	Sources *SourcesService
 	// Schedules creates and manages recurring runs.
 	Schedules *SchedulesService
+	// Apis builds an API of your own from a URL.
+	Apis *ApisService
 
 	apiKey         string
 	baseURL        string
 	siteURL        string
+	appURL         string
 	httpClient     *http.Client
 	maxRetries     int
 	maxRetryDelay  time.Duration
@@ -35,6 +39,8 @@ type Client struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	// index caches catalog/index.json.
 	index indexCache
+	// identityCache holds record identity paths per source version (Sources.IdentityPaths).
+	identityCache sync.Map
 }
 
 // Option configures a Client.
@@ -50,6 +56,10 @@ func WithBaseURL(u string) Option { return func(c *Client) { c.baseURL = strings
 
 // WithSiteURL sets the origin of the static catalog files (default DefaultSiteURL).
 func WithSiteURL(u string) Option { return func(c *Client) { c.siteURL = strings.TrimRight(u, "/") } }
+
+// WithAppURL sets the origin of the console, which serves the builder routes of Apis (default
+// DefaultAppURL). The API key is sent to it for those calls.
+func WithAppURL(u string) Option { return func(c *Client) { c.appURL = strings.TrimRight(u, "/") } }
 
 // WithHTTPClient sets the HTTP client. The SDK uses a copy that never follows redirects: a
 // redirect means the request went to the wrong origin and nothing ran.
@@ -79,6 +89,7 @@ func New(opts ...Option) *Client {
 		apiKey:         os.Getenv("CLEANEDWEB_API_KEY"),
 		baseURL:        DefaultBaseURL,
 		siteURL:        DefaultSiteURL,
+		appURL:         DefaultAppURL,
 		maxRetries:     2,
 		maxRetryDelay:  30 * time.Second,
 		requestTimeout: 30 * time.Second,
@@ -104,6 +115,7 @@ func New(opts ...Option) *Client {
 	c.Runs = &RunsService{c: c}
 	c.Sources = &SourcesService{c: c}
 	c.Schedules = &SchedulesService{c: c}
+	c.Apis = &ApisService{c: c}
 	return c
 }
 

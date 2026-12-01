@@ -100,3 +100,39 @@ func ExampleSchedulesService_Create() {
 	}
 	fmt.Println(schedule.ScheduleID, schedule.State, schedule.NextDueAt, schedule.Replayed)
 }
+
+// Build an API from a URL, then run it. Needs a key with the discover and build scopes.
+func ExampleApisService_Create() {
+	ctx := context.Background()
+	client := cleanedweb.New()
+
+	build, err := client.Apis.Create(ctx, "https://careers.example.org/jobs", &cleanedweb.CreateParams{Want: "open jobs"})
+	var failed *cleanedweb.BuildFailedError
+	switch {
+	case errors.As(err, &failed): // failed.Code, failed.Reason, failed.Stage
+		log.Fatal(failed)
+	case cleanedweb.IsPreviewLimit(err): // the hourly preview limit: wait RetryAfter and send it again
+		log.Fatal(err)
+	case err != nil:
+		log.Fatal(err)
+	}
+	res, err := client.Sources.Run(ctx, build.SourceID, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(build.Version, len(res.Records))
+}
+
+// Keep only the records you have not handled before.
+func ExampleSourcesService_Run_newOnly() {
+	client := cleanedweb.New()
+	store, err := cleanedweb.NewFileSeenStore("seen.json")
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.Sources.Run(context.Background(), "source_id", &cleanedweb.SourceRunParams{NewOnly: store})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Records), "delivered,", len(res.NewRecords.Records), "new")
+}

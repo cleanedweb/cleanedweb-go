@@ -18,6 +18,7 @@ type ErrorKind string
 const (
 	KindMissingAPIKey        ErrorKind = "missing_api_key"
 	KindInvalidArgument      ErrorKind = "invalid_argument"
+	KindBuildFailed          ErrorKind = "build_failed"
 	KindConnection           ErrorKind = "connection"
 	KindAuthentication       ErrorKind = "authentication"
 	KindPermissionDenied     ErrorKind = "permission_denied"
@@ -47,6 +48,7 @@ func (e *kindError) Error() string { return "cleanedweb: " + string(e.kind) }
 var (
 	ErrMissingAPIKey       error = &kindError{KindMissingAPIKey}
 	ErrInvalidArgument     error = &kindError{KindInvalidArgument}
+	ErrBuildFailed         error = &kindError{KindBuildFailed}
 	ErrConnection          error = &kindError{KindConnection}
 	ErrAuthentication      error = &kindError{KindAuthentication}
 	ErrPermissionDenied    error = &kindError{KindPermissionDenied}
@@ -199,6 +201,89 @@ func (e *APIError) detailScalar(key string) string {
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	}
 	return ""
+}
+
+// IsScopeRequired is true on a 403 api_key_scope_required: the key lacks a scope the route needs.
+// Building an API from a URL needs a personal key with the creation scopes "discover" and "build"
+// (the console's "Create APIs" option); a plain run key cannot build.
+func (e *APIError) IsScopeRequired() bool {
+	return e.StatusCode == http.StatusForbidden && e.Code == "api_key_scope_required"
+}
+
+// RequiredScopes names the scopes the route needs, on a scope-required error.
+func (e *APIError) RequiredScopes() []string {
+	if list := e.detailStrings("required_scopes"); list != nil {
+		return list
+	}
+	if one := e.detailString("required_scope"); one != "" {
+		return []string{one}
+	}
+	return nil
+}
+
+// GrantedScopes names the scopes the key has, on a scope-required error.
+func (e *APIError) GrantedScopes() []string { return e.detailStrings("granted_scopes") }
+
+// MissingScopes is RequiredScopes without the GrantedScopes.
+func (e *APIError) MissingScopes() []string {
+	granted := map[string]bool{}
+	for _, s := range e.GrantedScopes() {
+		granted[s] = true
+	}
+	var out []string
+	for _, s := range e.RequiredScopes() {
+		if !granted[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// IsPreviewLimit is true on a 429 preview_limit: the workspace or network used its previews for the
+// hour. Nothing was created: wait RetryAfter and send the same request again.
+func (e *APIError) IsPreviewLimit() bool {
+	return e.StatusCode == http.StatusTooManyRequests && e.Code == "preview_limit"
+}
+
+// PreviewLimitCause says which check refused a preview: owner_hourly, network_hourly, guest_hourly
+// or guest_slots_full.
+func (e *APIError) PreviewLimitCause() string { return e.detailString("cause") }
+
+// PreviewLimit is the count of previews allowed per window, on a preview_limit error (0 when absent).
+func (e *APIError) PreviewLimit() int { return e.detailInt("limit") }
+
+// PreviewWindowSeconds is the length of the preview window, on a preview_limit error (0 when absent).
+func (e *APIError) PreviewWindowSeconds() int { return e.detailInt("window_seconds") }
+
+func (e *APIError) detailStrings(key string) []string {
+	list, ok := e.detailMap()[key].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		out = append(out, fmt.Sprint(v))
+	}
+	return out
+}
+
+func (e *APIError) detailInt(key string) int {
+	if f, ok := e.detailMap()[key].(float64); ok {
+		return int(f)
+	}
+	return 0
+}
+
+// IsScopeRequired reports whether err is a 403 api_key_scope_required (see APIError.MissingScopes).
+func IsScopeRequired(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.IsScopeRequired()
+}
+
+// IsPreviewLimit reports whether err is a 429 preview_limit (see APIError.RetryAfter).
+func IsPreviewLimit(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.IsPreviewLimit()
 }
 
 // pendingResult reports a 409 that only means "not ready yet": read the result again with the
