@@ -1,0 +1,11 @@
+# Weekly updates for the CI workflow actions and the Go module (this SDK has no dependencies today).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
