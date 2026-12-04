@@ -19,8 +19,9 @@ type CatalogService struct{ c *Client }
 type ListParams struct {
 	// Q searches the published inventory before paging.
 	Q string
-	// Category is one of commerce, real_estate, jobs, businesses_places, news_content,
-	// social_communities, travel, public_data, web_search, uncategorized.
+	// Category is one of commerce, marketplaces, vehicles, real_estate, jobs, travel, events,
+	// food, businesses_places, news_content, entertainment, games, sports, social_communities,
+	// developer_tools, public_data, finance, research_education, web_search, uncategorized.
 	Category string
 	// Sort is "updated" (default) or "name".
 	Sort string
