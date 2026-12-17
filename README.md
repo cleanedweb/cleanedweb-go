@@ -20,7 +20,7 @@ This is the Go client for [CleanedWeb](https://cleanedweb.com/?utm_source=github
 - Standard library only, `context.Context` on every call.
 - Large integers in records keep their value (`json.Number`).
 
-> **Pre-1.0.** The latest tag is `v0.2.0`. The API of this package may change before `v1.0.0`.
+> **Pre-1.0.** The latest tag is `v0.3.0`. The API of this package may change before `v1.0.0`.
 
 **Pricing:** 5,000 records free once, then prepaid credit from $1 per 1,000 records delivered, no subscription.
 Runs are charged per record delivered.

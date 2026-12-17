@@ -1,7 +1,7 @@
 package cleanedweb
 
 // Version is the version of this SDK. It is sent in the User-Agent header.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	// DefaultBaseURL is the origin of every /v1/ route: catalog reads, runs, results,
