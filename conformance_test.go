@@ -483,6 +483,13 @@ func callOperation(ctx context.Context, c *Client, op string, args generic) (any
 			return nil, err
 		}
 		return asGeneric(items), nil
+	case "runs.changes":
+		p := &ChangesParams{Against: argStr(args, "against"), Fields: argStrings(args, "fields")}
+		for _, t := range argStrings(args, "on") {
+			p.On = append(p.On, RunChangeType(t))
+		}
+		res, err := c.Runs.Changes(ctx, argStr(args, "run_id"), p)
+		return rawOrNil(res, err, func() Object { return res.Raw })
 	case "runs.list":
 		limit, _ := asInt(args["limit"])
 		page, err := c.Runs.List(ctx, &RunListParams{SourceID: argStr(args, "source_id"), Status: RunStatus(argStr(args, "status")), Limit: limit})

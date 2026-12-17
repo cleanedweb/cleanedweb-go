@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -105,6 +106,53 @@ func (s *RunsService) Items(runID string, p *ItemsParams) *Iterator[Record] {
 			}
 		}
 	})
+}
+
+// ChangesParams select what Runs.Changes compares and lists.
+type ChangesParams struct {
+	// Against is the 32-character id of an earlier run of the same API. Default: your newest
+	// finished run before this one with the same request.
+	Against string
+	// Fields are the record field paths watched for changed events (a.b reads a nested one).
+	// Every field when empty.
+	Fields []string
+	// On limits the events to some of ChangeNew, ChangeChanged and ChangeRemoved; all three when empty.
+	On []RunChangeType
+}
+
+func (p *ChangesParams) query() url.Values {
+	q := url.Values{}
+	if p == nil {
+		return q
+	}
+	if p.Against != "" {
+		q.Set("against", p.Against)
+	}
+	if len(p.Fields) > 0 {
+		q.Set("fields", strings.Join(p.Fields, ","))
+	}
+	if len(p.On) > 0 {
+		on := make([]string, len(p.On))
+		for i, t := range p.On {
+			on[i] = string(t)
+		}
+		q.Set("on", strings.Join(on, ","))
+	}
+	return q
+}
+
+// Changes reads what is new, changed or removed in a finished run compared with an earlier one,
+// records matched by the API's record identity. Nothing is collected or billed. With no earlier
+// run the answer is a Baseline with no events. Removals are listed only when both runs read the
+// source to its end (RemovedChecked). It needs the run or results scope. Runs that cannot be
+// compared answer 409 (run_not_finished, identity_unknown, identity_changed, which are
+// *APIError with that Code); a bad query answers 422 (ErrInvalidRequest).
+func (s *RunsService) Changes(ctx context.Context, runID string, p *ChangesParams) (*RunChanges, error) {
+	resp, err := s.c.do(ctx, &request{method: http.MethodGet, url: s.c.url(runPath(runID) + "/changes"), query: p.query(), auth: true})
+	if err != nil {
+		return nil, err
+	}
+	return newRunChanges(resp.body)
 }
 
 // Result reads the final body of a run: complete once the run ended, or, while it runs, polled

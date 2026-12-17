@@ -299,3 +299,66 @@ func TestScheduleParamsAreValidatedBeforeSending(t *testing.T) {
 		}
 	}
 }
+
+func TestRunsChangesSendsQueryAndDecodesEvents(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	var path, query string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path, query = r.URL.Path, r.URL.RawQuery
+		writeJSON(w, 200, map[string]any{
+			"run_id": id, "against": strings.Repeat("b", 32), "source_id": "s", "identity": []any{"url"}, "fields": []any{"points"},
+			"baseline": false, "removed_checked": false, "removed_note": "Removals are not checked.",
+			"counts":        map[string]any{"new": 1, "changed": 1, "removed": 0, "unchanged": 2, "unkeyed": 0, "duplicates": 0, "before": 3, "after": 4},
+			"fields_unseen": []any{"rank"},
+			"events": []any{
+				map[string]any{"type": "new", "key": map[string]any{"url": "u1"}, "title": "A", "url": "u1", "summary": "New: A", "record": map[string]any{"points": 10}},
+				map[string]any{"type": "changed", "key": map[string]any{"url": "u2"}, "title": nil, "url": "u2", "summary": "Changed",
+					"changes": []any{map[string]any{"field": "points", "before": 10, "after": nil}}, "record": map[string]any{"points": 12}},
+			}})
+	})
+	got, err := c.Runs.Changes(context.Background(), id, &ChangesParams{Against: strings.Repeat("b", 32), Fields: []string{"points", "rank"}, On: []RunChangeType{ChangeNew, ChangeChanged}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/runs/"+id+"/changes" || query != "against="+strings.Repeat("b", 32)+"&fields=points%2Crank&on=new%2Cchanged" {
+		t.Fatalf("path %q query %q", path, query)
+	}
+	if got.Baseline || got.RemovedChecked || got.RemovedNote == "" || got.Counts.New != 1 || got.Counts.After != 4 ||
+		len(got.Fields) != 1 || got.FieldsUnseen[0] != "rank" || len(got.Events) != 2 {
+		t.Fatalf("changes %+v", got)
+	}
+	ev := got.Of(ChangeChanged)[0]
+	if ev.Title != "" || ev.URL != "u2" || ev.Changes[0].Field != "points" || ev.Changes[0].Before != json.Number("10") || ev.Changes[0].After != nil ||
+		got.Of(ChangeNew)[0].Key["url"] != "u1" || len(got.Of(ChangeRemoved)) != 0 {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestRunsChangesBaselineSendsNoQuery(t *testing.T) {
+	var query string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		writeJSON(w, 200, map[string]any{"run_id": "r", "against": nil, "identity": []any{"id"}, "fields": nil, "baseline": true,
+			"removed_checked": false, "counts": map[string]any{"new": 0, "changed": 0, "removed": 0}, "events": []any{}})
+	})
+	got, err := c.Runs.Changes(context.Background(), "r", nil)
+	if err != nil || query != "" || !got.Baseline || got.Against != "" || got.Fields != nil || len(got.Events) != 0 {
+		t.Fatalf("got %+v query %q err %v", got, query, err)
+	}
+}
+
+func TestRunsChangesErrors(t *testing.T) {
+	for status, code := range map[int]string{409: "identity_changed", 422: "run_changes_against_invalid"} {
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, status, map[string]any{"detail": map[string]any{"code": code}})
+		})
+		_, err := c.Runs.Changes(context.Background(), "r", nil)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != code || apiErr.StatusCode != status {
+			t.Fatalf("%d: err %#v", status, err)
+		}
+		if status == 422 && !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("422 is not invalid_request: %v", err)
+		}
+	}
+}

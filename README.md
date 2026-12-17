@@ -103,6 +103,7 @@ origin, never to the catalog site, and redirects are never followed (a redirect 
 | `Catalog.Result(ctx, apiID, endpointID, key, *ResultParams)` | Read an earlier run with the same key; never collects again. |
 | `Runs.Get`, `Runs.Abort`, `Runs.Result` | Read, stop, or wait for a run. |
 | `Runs.Items(runID, *ItemsParams)` | Iterate records across cursor pages, also while the run runs. `ItemsPage` reads one page. |
+| `Runs.Changes(ctx, runID, *ChangesParams)` | What is new, changed or removed since an earlier finished run of the same API (records matched by identity); free. `Against`, `Fields`, `On` narrow it. |
 | `Runs.List` / `Runs.Iter(*RunListParams)` | Your runs, newest first. |
 | `Sources.Run`, `Sources.Start`, `Sources.Stream` | Run your own source API: wait, start without waiting, or stream NDJSON events. |
 | `Sources.GetRun`, `GetRunResult`, `Versions`, `VersionContract`, `Connection`, `Health` | Recorded details and contracts of a source. |

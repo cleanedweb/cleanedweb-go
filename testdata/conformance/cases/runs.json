@@ -378,6 +378,277 @@
       }
     },
     {
+      "id": "runs_changes_with_query",
+      "title": "runs.changes sends against, fields and on comma-joined and returns the events",
+      "operation": "runs.changes",
+      "client": {
+        "api_key": "cw_test_key",
+        "max_retries": 2,
+        "max_retry_delay_seconds": 30
+      },
+      "args": {
+        "run_id": "0123456789abcdef0123456789abcdef",
+        "against": "fedcba9876543210fedcba9876543210",
+        "fields": [
+          "points"
+        ],
+        "on": [
+          "new",
+          "changed",
+          "removed"
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/runs/0123456789abcdef0123456789abcdef/changes",
+            "query": {
+              "against": "fedcba9876543210fedcba9876543210",
+              "fields": "points",
+              "on": "new,changed,removed"
+            },
+            "headers": {
+              "Authorization": "Bearer cw_test_key"
+            }
+          },
+          "response": {
+            "status": 200,
+            "json": {
+              "run_id": "0123456789abcdef0123456789abcdef",
+              "against": "fedcba9876543210fedcba9876543210",
+              "source_id": "hn-front",
+              "identity": [
+                "url"
+              ],
+              "fields": [
+                "points"
+              ],
+              "baseline": false,
+              "removed_checked": true,
+              "removed_note": null,
+              "counts": {
+                "new": 1,
+                "changed": 1,
+                "removed": 1,
+                "unchanged": 3,
+                "unkeyed": 0,
+                "duplicates": 0,
+                "before": 5,
+                "after": 5
+              },
+              "fields_unseen": [],
+              "events": [
+                {
+                  "type": "new",
+                  "key": {
+                    "url": "https://example.com/a"
+                  },
+                  "title": "A",
+                  "url": "https://example.com/a",
+                  "summary": "New: A",
+                  "record": {
+                    "title": "A",
+                    "url": "https://example.com/a",
+                    "points": 10
+                  }
+                },
+                {
+                  "type": "changed",
+                  "key": {
+                    "url": "https://example.com/b"
+                  },
+                  "title": "B",
+                  "url": "https://example.com/b",
+                  "changes": [
+                    {
+                      "field": "points",
+                      "before": 10,
+                      "after": 12
+                    }
+                  ],
+                  "summary": "Changed: B: points 10 → 12",
+                  "record": {
+                    "title": "B",
+                    "url": "https://example.com/b",
+                    "points": 12
+                  }
+                },
+                {
+                  "type": "removed",
+                  "key": {
+                    "url": "https://example.com/c"
+                  },
+                  "title": "C",
+                  "url": "https://example.com/c",
+                  "summary": "Gone: C",
+                  "record": {
+                    "title": "C",
+                    "url": "https://example.com/c",
+                    "points": 3
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "data": {
+          "baseline": false,
+          "against": "fedcba9876543210fedcba9876543210",
+          "removed_checked": true,
+          "counts": {
+            "new": 1,
+            "changed": 1,
+            "removed": 1
+          }
+        },
+        "sleeps": []
+      }
+    },
+    {
+      "id": "runs_changes_baseline_without_query",
+      "title": "runs.changes sends no query by default; with no earlier run the answer is a baseline with no events",
+      "operation": "runs.changes",
+      "client": {
+        "api_key": "cw_test_key",
+        "max_retries": 2,
+        "max_retry_delay_seconds": 30
+      },
+      "args": {
+        "run_id": "0123456789abcdef0123456789abcdef"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/runs/0123456789abcdef0123456789abcdef/changes",
+            "query": {},
+            "headers": {
+              "Authorization": "Bearer cw_test_key"
+            }
+          },
+          "response": {
+            "status": 200,
+            "json": {
+              "run_id": "0123456789abcdef0123456789abcdef",
+              "against": null,
+              "source_id": "hn-front",
+              "identity": [
+                "url"
+              ],
+              "fields": null,
+              "baseline": true,
+              "removed_checked": false,
+              "removed_note": null,
+              "counts": {
+                "new": 0,
+                "changed": 0,
+                "removed": 0
+              },
+              "events": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "data": {
+          "baseline": true,
+          "against": null,
+          "events": []
+        },
+        "sleeps": []
+      }
+    },
+    {
+      "id": "runs_changes_run_not_finished_409",
+      "title": "runs.changes on a run that has not finished raises an api_status error with the code",
+      "operation": "runs.changes",
+      "client": {
+        "api_key": "cw_test_key",
+        "max_retries": 2,
+        "max_retry_delay_seconds": 30
+      },
+      "args": {
+        "run_id": "0123456789abcdef0123456789abcdef"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/runs/0123456789abcdef0123456789abcdef/changes",
+            "query": {},
+            "headers": {
+              "Authorization": "Bearer cw_test_key"
+            }
+          },
+          "response": {
+            "status": 409,
+            "json": {
+              "detail": {
+                "code": "run_not_finished",
+                "message": "Changes are read between finished runs; this run has not finished."
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "error": {
+          "kind": "api_status",
+          "status_code": 409,
+          "code": "run_not_finished"
+        },
+        "sleeps": []
+      }
+    },
+    {
+      "id": "runs_changes_against_invalid_422",
+      "title": "runs.changes with an against that is not another run of the API raises invalid_request",
+      "operation": "runs.changes",
+      "client": {
+        "api_key": "cw_test_key",
+        "max_retries": 2,
+        "max_retry_delay_seconds": 30
+      },
+      "args": {
+        "run_id": "0123456789abcdef0123456789abcdef",
+        "against": "fedcba9876543210fedcba9876543210"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/runs/0123456789abcdef0123456789abcdef/changes",
+            "query": {
+              "against": "fedcba9876543210fedcba9876543210"
+            },
+            "headers": {
+              "Authorization": "Bearer cw_test_key"
+            }
+          },
+          "response": {
+            "status": 422,
+            "json": {
+              "detail": {
+                "code": "run_changes_against_invalid",
+                "message": "against names another run of the same API."
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "error": {
+          "kind": "invalid_request",
+          "status_code": 422,
+          "code": "run_changes_against_invalid"
+        },
+        "sleeps": []
+      }
+    },
+    {
       "id": "runs_result_polls_until_done",
       "title": "runs.result polls /v1/runs/{id}/result on 202 and returns the final body",
       "operation": "runs.result",

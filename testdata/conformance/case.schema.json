@@ -21,7 +21,7 @@
         "operation": {
           "enum": [
             "catalog.run", "catalog.result",
-            "runs.get", "runs.items", "runs.result", "runs.abort", "runs.list", "runs.iter",
+            "runs.get", "runs.items", "runs.changes", "runs.result", "runs.abort", "runs.list", "runs.iter",
             "sources.run", "sources.start", "sources.stream", "sources.get_run", "sources.get_run_result",
             "sources.versions", "sources.version_contract", "sources.connection", "sources.health",
             "schedules.create", "schedules.list", "schedules.get", "schedules.pause", "schedules.resume", "schedules.delete"

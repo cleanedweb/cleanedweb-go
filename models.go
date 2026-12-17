@@ -472,3 +472,131 @@ func normalizeSite(v string) string {
 }
 
 var schemePrefix = regexp.MustCompile(`^[a-z][a-z0-9+.\-]*://$`)
+
+// RunChangeType is the kind of one change event of Runs.Changes.
+type RunChangeType string
+
+// Change event types.
+const (
+	// ChangeNew is a record the earlier run did not have.
+	ChangeNew RunChangeType = "new"
+	// ChangeChanged is a record both runs have whose watched fields differ.
+	ChangeChanged RunChangeType = "changed"
+	// ChangeRemoved is a record the earlier run had and this one does not.
+	ChangeRemoved RunChangeType = "removed"
+)
+
+// FieldChange is one watched field of a changed record: its value before and after. A field the
+// record did not carry is nil. Numbers are json.Number.
+type FieldChange struct {
+	Field  string `json:"field"`
+	Before any    `json:"before"`
+	After  any    `json:"after"`
+}
+
+// ChangeEvent is one record that is new, changed or removed against the earlier run.
+type ChangeEvent struct {
+	Type RunChangeType
+	// Key is the record's identity: identity path to value.
+	Key Object
+	// Title and URL are "" when the record has none.
+	Title   string
+	URL     string
+	Summary string
+	// Changes is filled for changed events only.
+	Changes []FieldChange
+	// Record is the record as the run that holds it delivered it (the earlier run's for removed).
+	Record Record
+}
+
+// RunChangeCounts counts the records per outcome. A baseline reports zero for every count.
+type RunChangeCounts struct {
+	New     int `json:"new"`
+	Changed int `json:"changed"`
+	Removed int `json:"removed"`
+	// Unchanged records exist in both runs with equal watched fields.
+	Unchanged int `json:"unchanged"`
+	// Unkeyed records have no identity value and are left out of the comparison.
+	Unkeyed int `json:"unkeyed"`
+	// Duplicates repeat an identity; the first record is kept.
+	Duplicates int `json:"duplicates"`
+	// Before and After are the records read in the earlier and this run.
+	Before int `json:"before"`
+	After  int `json:"after"`
+}
+
+// RunChanges is the answer of GET /v1/runs/{run_id}/changes: a run compared with an earlier
+// finished run, records matched by the API's record identity.
+type RunChanges struct {
+	RunID string
+	// Against is the earlier run compared with, "" when there is none (Baseline).
+	Against  string
+	SourceID string
+	// Identity lists the public paths of the record identity fields.
+	Identity []string
+	// Fields lists the watched fields, nil when every field is watched.
+	Fields []string
+	// Baseline is true when there is no earlier run: Events is empty.
+	Baseline bool
+	// RemovedChecked is true when both runs read the source to its end, so removed events are
+	// reliable. RemovedNote says why not otherwise.
+	RemovedChecked bool
+	RemovedNote    string
+	Counts         RunChangeCounts
+	// FieldsUnseen names watched fields that neither run delivered (only when Fields was asked).
+	FieldsUnseen []string
+	Events       []ChangeEvent
+	Raw          Object
+}
+
+// Of returns the events of one type.
+func (c *RunChanges) Of(t RunChangeType) []ChangeEvent {
+	var out []ChangeEvent
+	for _, e := range c.Events {
+		if e.Type == t {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func newRunChanges(body []byte) (*RunChanges, error) {
+	var raw Object
+	if err := decodeNumbers(body, &raw); err != nil || raw == nil {
+		return nil, &APIError{Kind: KindAPIStatus, StatusCode: http.StatusOK, Message: "the answer is not a JSON object", Body: truncateBytes(body, 1024)}
+	}
+	out := &RunChanges{
+		Raw: raw, RunID: str(raw, "run_id"), Against: str(raw, "against"), SourceID: str(raw, "source_id"),
+		Identity: strList(raw["identity"]), FieldsUnseen: strList(raw["fields_unseen"]),
+		RemovedNote: str(raw, "removed_note"),
+	}
+	out.Baseline, _ = raw["baseline"].(bool)
+	out.RemovedChecked, _ = raw["removed_checked"].(bool)
+	if _, ok := raw["fields"].([]any); ok {
+		out.Fields = strList(raw["fields"])
+	}
+	if counts, ok := raw["counts"].(map[string]any); ok {
+		for name, dst := range map[string]*int{"new": &out.Counts.New, "changed": &out.Counts.Changed, "removed": &out.Counts.Removed,
+			"unchanged": &out.Counts.Unchanged, "unkeyed": &out.Counts.Unkeyed, "duplicates": &out.Counts.Duplicates,
+			"before": &out.Counts.Before, "after": &out.Counts.After} {
+			if f, ok := numberToFloat(counts[name]); ok {
+				*dst = int(f)
+			}
+		}
+	}
+	for _, item := range anyList(raw["events"]) {
+		e, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		ev := ChangeEvent{Type: RunChangeType(str(e, "type")), Key: obj(e, "key"), Title: str(e, "title"), URL: str(e, "url"),
+			Summary: str(e, "summary"), Record: obj(e, "record")}
+		for _, c := range anyList(e["changes"]) {
+			if m, ok := c.(map[string]any); ok {
+				ev.Changes = append(ev.Changes, FieldChange{Field: str(m, "field"), Before: m["before"], After: m["after"]})
+			}
+		}
+		out.Events = append(out.Events, ev)
+	}
+	return out, nil
+}
