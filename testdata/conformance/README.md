@@ -90,7 +90,8 @@ for `connection`, unless the marker is present.
 - **A failed run is final for its key.** It is never retried, whatever the status.
 - **Pagination.** Follow `next_cursor` until it is null. Without `follow`, `runs.items` also stops at an empty page.
 - **Schedules.** `create` sends its key as the `Idempotency-Key` header and not in the body; `replayed` comes from
-  the `Idempotent-Replayed: true` header.
+  the `Idempotent-Replayed: true` header. `update` sends only what was given; an argument that is null in the case is
+  sent as null, which removes the setting.
 
 ## Adding a case
 

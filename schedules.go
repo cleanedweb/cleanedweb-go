@@ -13,9 +13,11 @@ type SchedulesService struct{ c *Client }
 
 // Cadence periods.
 const (
-	EveryHour = "hour"
-	EveryDay  = "day"
-	EveryWeek = "week"
+	EveryMinute = "minute" // every 15 minutes or more, see IntervalMinutes
+	EveryHour   = "hour"
+	EveryDay    = "day"
+	EveryWeek   = "week"
+	EveryMonth  = "month"
 )
 
 // ScheduleParams create a schedule. Give APIID and EndpointID (a catalog API) or SourceID (one of
@@ -31,12 +33,34 @@ type ScheduleParams struct {
 	Fields         []string
 	MaxItems       *int
 	TimeoutSeconds *int
-	// Every is EveryHour, EveryDay or EveryWeek (UTC, not more often than hourly).
+	// Every is EveryMinute, EveryHour, EveryDay, EveryWeek or EveryMonth.
 	Every string
-	// AtUTC is the UTC time of day, "HH:MM" (for hourly, the minute past each hour; default "00:00").
+	// Times are times of day "HH:MM" in Timezone (default "00:00"). For EveryMinute and EveryHour, the
+	// one time to count from.
+	Times []string
+	// Timezone is an IANA zone such as "Europe/Berlin" (default UTC): 09:00 stays 09:00 there when the
+	// clocks change.
+	Timezone string
+	// Weekdays is for EveryWeek, or for EveryMinute and EveryHour to run on some days only: 0 Monday
+	// to 6 Sunday.
+	Weekdays []int
+	// MonthDays is for EveryMonth: 1 to 31; 31 is the last day of every month.
+	MonthDays []int
+	// IntervalHours is for EveryHour: every 1, 2, 3, 4, 6, 8 or 12 hours (zero: every hour).
+	IntervalHours int
+	// IntervalMinutes is for EveryMinute: every 15, 20, 30 or 45 minutes (zero: every 15).
+	IntervalMinutes int
+	// EndsOn is the last day it runs, "YYYY-MM-DD" in Timezone.
+	EndsOn string
+	// AtUTC is the older UTC form of EveryHour, EveryDay and EveryWeek, instead of Times and Timezone:
+	// "HH:MM" (for hourly, the minute past each hour).
 	AtUTC string
-	// Weekday is for EveryWeek: 0 Monday to 6 Sunday (default Monday).
+	// Weekday goes with AtUTC and EveryWeek: 0 Monday to 6 Sunday (default Monday).
 	Weekday *int
+	// Alert checks each run: a condition {"field", "op", "value"} or changes since the previous run
+	// {"on": ["new", "changed", "removed"], "fields": [...]}, each with an optional https "notify_url"
+	// or "notify_email": true. The create answers the signing secret once, in Schedule.Raw.
+	Alert map[string]any
 	// RunNow also runs once at the next tick, not only from the next slot.
 	RunNow bool
 	Name   string
@@ -45,11 +69,116 @@ type ScheduleParams struct {
 	IdempotencyKey string
 }
 
-// Cadence says when a schedule is due.
+// Cadence says when a schedule is due: Times in a Timezone, or the older UTC form (AtUTC, Weekday).
 type Cadence struct {
-	Every   string `json:"every"`
-	AtUTC   string `json:"at_utc"`
-	Weekday *int   `json:"weekday"`
+	Every           string   `json:"every"`
+	Timezone        string   `json:"timezone"`
+	Times           []string `json:"times"`
+	Weekdays        []int    `json:"weekdays"`
+	MonthDays       []int    `json:"month_days"`
+	IntervalHours   int      `json:"interval_hours"`
+	IntervalMinutes int      `json:"interval_minutes"`
+	EndsOn          string   `json:"ends_on"`
+	AtUTC           string   `json:"at_utc"`
+	Weekday         *int     `json:"weekday"`
+}
+
+// ScheduleChanges say what Schedules.Update changes: only the fields you set. A new time replaces the
+// whole cadence, so set Every with any part of it (the fields are those of ScheduleParams).
+type ScheduleChanges struct {
+	Every           string
+	Times           []string
+	Timezone        string
+	Weekdays        []int
+	MonthDays       []int
+	IntervalHours   int
+	IntervalMinutes int
+	EndsOn          string
+	AtUTC           string
+	Weekday         *int
+
+	Input          map[string]any
+	Fields         []string
+	TimeoutSeconds *int
+	MaxItems       *int
+	Name           string
+	Alert          map[string]any
+	// RemoveMaxItems, RemoveName and RemoveAlert take that setting away.
+	RemoveMaxItems bool
+	RemoveName     bool
+	RemoveAlert    bool
+}
+
+func (p *ScheduleChanges) body() (map[string]any, error) {
+	if p == nil {
+		return nil, invalidArgument("schedule changes are required")
+	}
+	if p.MaxItems != nil && *p.MaxItems < 1 {
+		return nil, invalidArgument("MaxItems must be an integer >= 1")
+	}
+	if (p.RemoveMaxItems && p.MaxItems != nil) || (p.RemoveName && p.Name != "") || (p.RemoveAlert && p.Alert != nil) {
+		return nil, invalidArgument("give a new value or remove it, not both")
+	}
+	body := map[string]any{}
+	setCadence(body, &ScheduleParams{Every: p.Every, Times: p.Times, Timezone: p.Timezone, Weekdays: p.Weekdays,
+		MonthDays: p.MonthDays, IntervalHours: p.IntervalHours, IntervalMinutes: p.IntervalMinutes, EndsOn: p.EndsOn,
+		AtUTC: p.AtUTC, Weekday: p.Weekday})
+	if len(body) > 0 && p.Every == "" {
+		return nil, invalidArgument("set Every with the times the schedule runs")
+	}
+	if p.Input != nil {
+		body["input"] = p.Input
+	}
+	if p.Fields != nil {
+		body["fields"] = p.Fields
+	}
+	if p.TimeoutSeconds != nil {
+		body["timeout_seconds"] = *p.TimeoutSeconds
+	}
+	if p.MaxItems != nil {
+		body["max_items"] = *p.MaxItems
+	}
+	if p.Name != "" {
+		body["name"] = p.Name
+	}
+	if p.Alert != nil {
+		body["alert"] = p.Alert
+	}
+	for key, remove := range map[string]bool{"max_items": p.RemoveMaxItems, "name": p.RemoveName, "alert": p.RemoveAlert} {
+		if remove {
+			body[key] = nil
+		}
+	}
+	if len(body) == 0 {
+		return nil, invalidArgument("name at least one thing to change")
+	}
+	return body, nil
+}
+
+// setCadence writes the keys that say when a schedule runs. Which periods and intervals exist is the
+// server's answer, so a new one needs no new release.
+func setCadence(body map[string]any, p *ScheduleParams) {
+	for key, value := range map[string]string{"every": p.Every, "timezone": p.Timezone, "ends_on": p.EndsOn, "at_utc": p.AtUTC} {
+		if value != "" {
+			body[key] = value
+		}
+	}
+	if p.Times != nil {
+		body["times"] = p.Times
+	}
+	for key, days := range map[string][]int{"weekdays": p.Weekdays, "month_days": p.MonthDays} {
+		if days != nil {
+			body[key] = days
+		}
+	}
+	for key, interval := range map[string]int{"interval_hours": p.IntervalHours, "interval_minutes": p.IntervalMinutes} {
+		if interval != 0 {
+			body[key] = interval
+		}
+	}
+	if p.Weekday != nil {
+		body["weekday"] = *p.Weekday
+	}
 }
 
 // Schedule is a schedule as the API answers it.
@@ -151,9 +280,10 @@ func (p *ScheduleParams) body() (map[string]any, error) {
 		return nil, invalidArgument("give APIID and EndpointID, or SourceID, not both")
 	}
 	if p.Every == "" {
-		return nil, invalidArgument("Every must be hour, day or week")
+		return nil, invalidArgument("Every must be minute, hour, day, week or month")
 	}
-	body := map[string]any{"every": p.Every}
+	body := map[string]any{}
+	setCadence(body, p)
 	set := func(k string, v string) {
 		if v != "" {
 			body[k] = v
@@ -162,7 +292,6 @@ func (p *ScheduleParams) body() (map[string]any, error) {
 	set("api_id", p.APIID)
 	set("endpoint_id", p.EndpointID)
 	set("source_id", p.SourceID)
-	set("at_utc", p.AtUTC)
 	set("name", p.Name)
 	if p.Input != nil {
 		body["input"] = p.Input
@@ -179,8 +308,8 @@ func (p *ScheduleParams) body() (map[string]any, error) {
 	if p.TimeoutSeconds != nil {
 		body["timeout_seconds"] = *p.TimeoutSeconds
 	}
-	if p.Weekday != nil {
-		body["weekday"] = *p.Weekday
+	if p.Alert != nil {
+		body["alert"] = p.Alert
 	}
 	if p.RunNow {
 		body["run_now"] = true
@@ -242,6 +371,20 @@ func (s *SchedulesService) List(ctx context.Context) (*ScheduleList, error) {
 // Get reads one schedule (read scope).
 func (s *SchedulesService) Get(ctx context.Context, scheduleID string) (*Schedule, error) {
 	return s.read(ctx, http.MethodGet, schedulesPath+"/"+seg(scheduleID))
+}
+
+// Update changes when a schedule runs or what it sends (run scope), keeping its id, history and state.
+// A paused schedule stays paused.
+func (s *SchedulesService) Update(ctx context.Context, scheduleID string, p *ScheduleChanges) (*Schedule, error) {
+	body, err := p.body()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.c.do(ctx, &request{method: http.MethodPost, url: s.c.url(schedulesPath + "/" + seg(scheduleID)), body: body, auth: true})
+	if err != nil {
+		return nil, err
+	}
+	return decodeSchedule(resp.body)
 }
 
 // Pause pauses a schedule (run scope): no slot starts after this answer, except one a ticker was

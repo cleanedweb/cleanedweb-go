@@ -107,7 +107,7 @@ origin, never to the catalog site, and redirects are never followed (a redirect 
 | `Runs.List` / `Runs.Iter(*RunListParams)` | Your runs, newest first. |
 | `Sources.Run`, `Sources.Start`, `Sources.Stream` | Run your own source API: wait, start without waiting, or stream NDJSON events. |
 | `Sources.GetRun`, `GetRunResult`, `Versions`, `VersionContract`, `Connection`, `Health` | Recorded details and contracts of a source. |
-| `Schedules.Create`, `List`, `Get`, `Pause`, `Resume`, `Delete`, `Runs` | Recurring runs of a catalog endpoint or a source. |
+| `Schedules.Create`, `Update`, `List`, `Get`, `Pause`, `Resume`, `Delete`, `Runs` | Recurring runs of a catalog endpoint or a source: every 15 minutes or more, hourly, daily, weekly or monthly, in your time zone. |
 | `Apis.Create`, `Resume`, `GetBuild`, `GetDraft`, `CreateMany` | Build an API from a URL (needs a key with the `discover` and `build` scopes). |
 | `Sources.Run` with `NewOnly`, `Schedules.NewRecords` | Only the records a `SeenStore` has not seen before. |
 

@@ -300,6 +300,21 @@ func TestScheduleParamsAreValidatedBeforeSending(t *testing.T) {
 	}
 }
 
+func TestScheduleChangesAreValidatedBeforeSending(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("a request was sent") })
+	for name, p := range map[string]*ScheduleChanges{
+		"nil":             nil,
+		"nothing":         {},
+		"time, no every":  {Times: []string{"09:00"}},
+		"bad max":         {MaxItems: Int(0)},
+		"set and removed": {Name: "a", RemoveName: true},
+	} {
+		if _, err := c.Schedules.Update(context.Background(), "s", p); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("%s: err %v", name, err)
+		}
+	}
+}
+
 func TestRunsChangesSendsQueryAndDecodesEvents(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	var path, query string

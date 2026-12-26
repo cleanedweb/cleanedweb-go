@@ -444,7 +444,9 @@ func runOutcome(r *Run) generic {
 func scheduleOutcome(s *Schedule) generic {
 	return generic{
 		"schedule_id": s.ScheduleID, "state": s.State, "pause_reason": s.PauseReason, "replayed": s.Replayed,
-		"inflight_run_id": s.InflightRunID, "cadence": generic{"every": s.Cadence.Every, "at_utc": s.Cadence.AtUTC},
+		"inflight_run_id": s.InflightRunID, "cadence": generic{"every": s.Cadence.Every, "at_utc": s.Cadence.AtUTC,
+			"timezone": s.Cadence.Timezone, "times": anySlice(s.Cadence.Times), "weekdays": anySlice(s.Cadence.Weekdays),
+			"interval_minutes": s.Cadence.IntervalMinutes},
 	}
 }
 
@@ -547,8 +549,17 @@ func callOperation(ctx context.Context, c *Client, op string, args generic) (any
 	case "schedules.create":
 		p := &ScheduleParams{APIID: argStr(args, "api_id"), EndpointID: argStr(args, "endpoint_id"), SourceID: argStr(args, "source_id"),
 			Input: argMap(args, "input"), MaxItems: intPtr(args, "max_items"), Every: argStr(args, "every"), AtUTC: argStr(args, "at_utc"),
-			Name: argStr(args, "name"), IdempotencyKey: argStr(args, "idempotency_key")}
+			Times: argStrings(args, "times"), Timezone: argStr(args, "timezone"), Weekdays: argInts(args, "weekdays"),
+			IntervalMinutes: argInt(args, "interval_minutes"),
+			Name:            argStr(args, "name"), IdempotencyKey: argStr(args, "idempotency_key")}
 		s, err := c.Schedules.Create(ctx, p)
+		return scheduleOrNil(s, err)
+	case "schedules.update":
+		_, removeMax := args["max_items"]
+		p := &ScheduleChanges{Every: argStr(args, "every"), Times: argStrings(args, "times"), Timezone: argStr(args, "timezone"),
+			MaxItems: intPtr(args, "max_items")}
+		p.RemoveMaxItems = removeMax && p.MaxItems == nil
+		s, err := c.Schedules.Update(ctx, argStr(args, "schedule_id"), p)
 		return scheduleOrNil(s, err)
 	case "schedules.get":
 		s, err := c.Schedules.Get(ctx, argStr(args, "schedule_id"))
@@ -579,6 +590,31 @@ func callOperation(ctx context.Context, c *Client, op string, args generic) (any
 		return generic{"schedule_id": d.ScheduleID, "deleted": d.Deleted}, nil
 	}
 	return nil, fmt.Errorf("conformance harness: unknown operation %q", op)
+}
+
+func anySlice[T any](values []T) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
+func argInt(args generic, key string) int {
+	n, _ := asInt(args[key])
+	return n
+}
+
+func argInts(args generic, key string) []int {
+	list, ok := args[key].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]int, len(list))
+	for i := range list {
+		out[i], _ = asInt(list[i])
+	}
+	return out
 }
 
 func idsOf(runs []Run) []any {
